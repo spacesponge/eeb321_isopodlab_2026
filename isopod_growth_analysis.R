@@ -1,5 +1,5 @@
 
-## CREATED BY: Aya Surheyao, LAST UPDATED: 11/30/2026
+## CREATED BY: Aya Surheyao, LAST UPDATED: 12/11/2026
 
 
 # import relevant libraries
@@ -73,16 +73,29 @@ mass_scatter <- mass_df |>
 
 mass_scatter
 
+
+## create individual plots for each treatment (without averaging)
+mass_scatter <- isopod_df |>
+  ggplot(aes(x = week, y = mass_g, color = treatment)) +
+  scale_x_continuous(breaks=seq(0,10,by=1)) +
+  facet_wrap(~factor(treatment, c("Control", "Low", "Interm.", "High"))) +
+  geom_point() +
+  geom_smooth(method = "lm") +
+  labs(x = "Week of Treatment", y = "Average Body Mass per Individual (mg)", 
+       title = "Change in P. dilatatus Mass over Time") +
+  theme_classic()
+
+
 ## linear regression models
 
-control_lm <- lm(data = mass_df |>
-                   filter(treatment == "Control"), formula = avg_mass ~ week)
-low_lm <- lm(data = mass_df |>
-                   filter(treatment == "Low"), formula = avg_mass ~ week)
-interm_lm <- lm(data = mass_df |>
-                   filter(treatment == "Interm."), formula = avg_mass ~ week)
-high_lm <- lm(data = mass_df |>
-                   filter(treatment == "High"), formula = avg_mass ~ week)
+control_lm <- lm(data = isopod_df |>
+                   filter(treatment == "Control"), formula = mass_g ~ week)
+low_lm <- lm(data = isopod_df |>
+                   filter(treatment == "Low"), formula = mass_g ~ week)
+interm_lm <- lm(data = isopod_df|>
+                   filter(treatment == "Interm."), formula = mass_g ~ week)
+high_lm <- lm(data = isopod_df |>
+                   filter(treatment == "High"), formula = mass_g ~ week)
 
 
 # summary(control_lm)$r.squared
@@ -253,16 +266,66 @@ summary(fpc_high)
 
 predict(fpc_interm, newdata = data.frame(week = 9)) - predict(fpc_interm, newdata = data.frame(week = 1))
 
-## may not be able to attribute differences in survivorship rates to diet alone
 
 
-isopod_df |>
-  filter(week == "1", treatment == "Interm.") |>
-  summarize(sum(n))
-
-isopod_df |>
-  filter(week == "9", treatment == "Interm.") |>
-  summarize(sum(n))
+############ Jixuan's Suggestion: Per Capita Growth vs. Per Capita Food ########
 
 
+# find the change in growth from one week to the next
+# find the per capita food availability associated with the week before observed growth
+
+
+
+
+adj_mass <- isopod_df |>
+  
+  group_by(treatment, replicate) |>
+  select(week, treatment, replicate, mass_g, fish_mass_g, n) |>
+  mutate(mass_lag = lag(mass_g / n), food_lag = lag(fish_mass_g), 
+         n_lag = lag(n)) |>
+  mutate(food_pc = 1000 * (food_lag / n), growth = 1000  * ((mass_g/n) - mass_lag))
+
+
+adj_mass |>
+  ggplot(aes(x = food_pc, y = growth)) +
+  geom_point() + 
+  theme_classic() + 
+  labs(x = "Food per Capita", y = "Change in Body Mass per Individual",
+       title = "Normalized Growth by Protein Availability") +
+  geom_smooth(method = "lm")
+
+
+# adj_mass |>
+#   filter(treatment != "Control") |>
+#   ggplot(aes(x = treatment, y = food_pc, fill = treatment)) +
+#   geom_boxplot() + 
+#   theme_classic() + 
+#   labs(x = "Treatment", y = "Food per Capita")
+
+
+adj_mass |>
+  filter(treatment != "Control") |>
+  ggplot(aes(x = treatment, y = growth, fill = treatment)) +
+  geom_boxplot() + 
+  theme_classic() + 
+  labs(x = "Treatment", y = "Weekly Body Mass Change per Individual")
+
+
+
+## look at distribution of body changes per week --> not removing outliers
+adj_mass |>
+  filter(treatment == "High") |>
+  ggplot(aes(x = growth)) +
+  geom_histogram(fill = "seagreen", color = "black")
+
+# question is there a significant difference groups in body mass change per week per individual?
+# I could even do another lag, looking at every two weeks?
+
+
+
+## assumes weeks can be treated independently
+## assumes deaths occur very quickly after food is administered
+
+View(adj_mass)        
+  
 
