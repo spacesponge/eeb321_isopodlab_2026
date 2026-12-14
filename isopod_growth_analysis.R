@@ -18,11 +18,15 @@ setwd("C:/Users/sophi/OneDrive/Documents/EEB-321/eeb321_isopodlab_2026")
 
 # read in isopod data
 isopod_df <- clean_names(read_csv("isopod_mass_data.csv")) |>
-  select(-`x11`, -`x12`, -`leaf_mass`) |>
+  
+  # remove empty columns
+  select(-`x11`, -`x12`) |>
+  
+  # update type casting
   mutate(week = as.integer(week), date = mdy(date), 
          treatment = as.factor(treatment))
 
-
+# set consistent order of treatment levels
 isopod_df$treatment <- factor(isopod_df$treatment, 
                               levels = c("Control", "Low","Interm.", "High"))
 
@@ -49,15 +53,10 @@ mass_df <- isopod_df |>
   distinct(week, avg_mass, treatment) |>
   ungroup()
 
-## create combine line plot with all treatments
-mass_df |>
-  ggplot(aes(x = week, y = avg_mass, color = treatment)) +
-  scale_x_continuous(breaks=seq(0,10,by=1)) +
-  geom_line() +
-  geom_point() +
-  theme_classic() +
-  labs(x = "Day of Treatment", y = "Average Individual Mass (g)", 
-       title = "Change in Isopod Mass over Time")
+
+isopod_df <- isopod_df |>
+  mutate(mass_ind = 1000 * (mass_g / n))
+  
   
 
 ## create individual plots for each treatment (facet wrap)
@@ -75,27 +74,31 @@ mass_scatter
 
 
 ## create individual plots for each treatment (without averaging)
-mass_scatter <- isopod_df |>
-  ggplot(aes(x = week, y = mass_g, color = treatment)) +
+mass_scat_all <- isopod_df |>
+  ggplot(aes(x = week, y = mass_ind, color = treatment)) +
   scale_x_continuous(breaks=seq(0,10,by=1)) +
   facet_wrap(~factor(treatment, c("Control", "Low", "Interm.", "High"))) +
-  geom_point() +
+  geom_point(alpha = 0.5) +
   geom_smooth(method = "lm") +
   labs(x = "Week of Treatment", y = "Average Body Mass per Individual (mg)", 
        title = "Change in P. dilatatus Mass over Time") +
   theme_classic()
 
+mass_scat_all
+
+
+
 
 ## linear regression models
 
 control_lm <- lm(data = isopod_df |>
-                   filter(treatment == "Control"), formula = mass_g ~ week)
+                   filter(treatment == "Control"), formula = mass_ind ~ week)
 low_lm <- lm(data = isopod_df |>
-                   filter(treatment == "Low"), formula = mass_g ~ week)
+                   filter(treatment == "Low"), formula = mass_ind ~ week)
 interm_lm <- lm(data = isopod_df|>
-                   filter(treatment == "Interm."), formula = mass_g ~ week)
+                   filter(treatment == "Interm."), formula = mass_ind ~ week)
 high_lm <- lm(data = isopod_df |>
-                   filter(treatment == "High"), formula = mass_g ~ week)
+                   filter(treatment == "High"), formula = mass_ind ~ week)
 
 
 # summary(control_lm)$r.squared
@@ -129,47 +132,7 @@ i_pred - i_low
 h_pred - h_low
 
 
-
-################# 2: Total Change in Mass by Treatment #########################
-
-
-# potentially an ANOVA or hypothesis test for difference in means
-# - do we see an increasing trend or some kind of stark jump?
-# bootstrapped confidence interval between lowest and highest?
-
-
-mass_bar <- mass_df |>
-  filter(week == "1" | week == "9") |>
-  pivot_wider(names_from = week, values_from = avg_mass) |>
-  mutate(diff_mass = `9`- `1`) |>
-  ggplot(aes(x = treatment, y = diff_mass, fill = treatment)) +
-  geom_bar(stat = "identity", color = "black") +
-  labs(x = "Treatment", y  = "Mean Change in Mass per Individual (g)") +
-  theme_classic()
-
-
-
-mass_bar_adj <- mass_df |>
-  filter(week == "1" | week == "9") |>
-  mutate(mass_adj = case_when(
-    treatment == "Control" ~ avg_mass,
-    treatment == "Low" ~ avg_mass / 0.00180,
-    treatment == "Interm." ~ avg_mass / 0.00380,
-    treatment == "High" ~ avg_mass / 0.00632)) |>
-  pivot_wider(names_from = week, values_from = avg_mass) |>
-  mutate(diff_mass = `9`- `1`) |>
-  ggplot(aes(x = treatment, y = diff_mass, fill = treatment)) +
-  geom_bar(stat = "identity", color = "black") +
-  labs(x = "Treatment", y  = "Mean Change in Mass per Individual (g)") +
-  theme_classic()
-
-mass_bar
-
-mass_scatter / mass_bar
-
-
-
-######################### 3: Survivorship Analysis? ############################
+######################### 2: Mortality Rates ############################
 
 # - since we had deaths but definitely the least deaths in the high treatment
 
@@ -177,19 +140,15 @@ mass_scatter / mass_bar
 # visualize number of individuals over time
 isopod_df |>
   group_by(treatment, week) |>
-  mutate(avg_ind = mean(n)) |>
-  distinct(treatment, week, avg_ind) |>
-  ggplot(aes(x = week, y = avg_ind, color = treatment)) +
+  ggplot(aes(x = week, y = n, color = treatment)) +
   scale_x_continuous(breaks=seq(0,10,by=1)) +
   facet_wrap(~factor(treatment, c("Control", "Low", "Interm.", "High"))) +
-  geom_point() +
+  geom_point(alpha = 0.5) +
   geom_smooth(method = "lm") +
   theme_classic() +
   scale_x_continuous(breaks=seq(0,10,by=1)) +
   labs(x = "Day of Treatment", y = "Mean Individuals Per Replicate", 
        title = "Isopod Mortality Rates")
-
-
 
 
 # step chart: visualize number of individuals over time
@@ -225,19 +184,16 @@ isopod_df |>
 ## show the true food availability per capita
 
 food_df <- isopod_df |>
-  mutate(fpc = 1000 * (fish_mass_g / n)) |>
-  group_by(treatment, week) |>
-  mutate(mean_fpc = mean(fpc)) |>
-  select(week, treatment, fpc, mean_fpc)
+  mutate(fpc = 1000 * (fish_mass_g / n))
 
 food_df
 
 food_df |>
-  ggplot(aes(x = week, y = mean_fpc, color = treatment)) + 
+  ggplot(aes(x = week, y = fpc, color = treatment)) + 
   scale_x_continuous(breaks=seq(0,10,by=1)) +
   facet_wrap(~treatment) +
-  geom_point() +
   geom_smooth(method = "lm") +
+  geom_point(alpha = 0.5) +
   labs(x = "Week of Treatment", y = "Mean Minnow Mass per Individual (mg)",
        title = "Change in Per Capita Protein Across Treatments") +
   theme_classic()
@@ -274,26 +230,57 @@ predict(fpc_interm, newdata = data.frame(week = 9)) - predict(fpc_interm, newdat
 # find the change in growth from one week to the next
 # find the per capita food availability associated with the week before observed growth
 
+# # model that assumes mortalities happen almost immediately after food is distributed
+# adj_mass_1 <- isopod_df |>
+#   select(week, treatment, replicate, mass_g, fish_mass_g, n) |>
+#   group_by(treatment, replicate) |>
+#   mutate(mass_lag = lag(mass_g / n), food_lag = lag(fish_mass_g), 
+#          n_lag = lag(n)) |>
+#   mutate(food_pc = 1000 * (food_lag / n), growth = 1000  * ((mass_g/n) - mass_lag))
+# 
+# 
+# 
+# adj_mass_1 |>
+#   ggplot(aes(x = food_pc, y = growth)) +
+#   geom_point(aes(color = treatment)) + 
+#   theme_classic() + 
+#   labs(x = "Food per Capita", y = "Change in Body Mass per Individual",
+#        title = "Normalized Growth by Protein Availability") +
+#   geom_smooth(method = "lm", color = "black")
 
 
-
-adj_mass <- isopod_df |>
-  
-  group_by(treatment, replicate) |>
+# model that assumes mortalities happen very late
+adj_mass_2 <- isopod_df |>
   select(week, treatment, replicate, mass_g, fish_mass_g, n) |>
-  mutate(mass_lag = lag(mass_g / n), food_lag = lag(fish_mass_g), 
+  group_by(treatment, replicate) |>
+  
+  # divide food by the n corresponding with the date of feeding, not the n associated with the later week
+  mutate(mass_lag = lag(mass_g / n), food_lag = lag(fish_mass_g / n), 
          n_lag = lag(n)) |>
-  mutate(food_pc = 1000 * (food_lag / n), growth = 1000  * ((mass_g/n) - mass_lag))
+  mutate(food_pc = 1000 * (food_lag), growth = 1000  * ((mass_g/n) - mass_lag))
 
 
-adj_mass |>
+adj_mass_2 |>
   ggplot(aes(x = food_pc, y = growth)) +
-  geom_point() + 
+  geom_point(aes(color = treatment)) + 
   theme_classic() + 
   labs(x = "Food per Capita", y = "Change in Body Mass per Individual",
        title = "Normalized Growth by Protein Availability") +
-  geom_smooth(method = "lm")
+  geom_smooth(method = "lm", color = "black")
 
+
+fpc_model <- lm(data = adj_mass, formula = growth ~ week)
+
+fin_pred <- predict(fpc_model, newdata = data.frame(week = 9))
+init_pred <- predict(fpc_model, newdata = data.frame(week = 1))
+
+
+fin_pred
+
+fin_pred - init_pred
+
+## model predict that for every additional mg of protein, an individual 
+## isopods weekly growth will increase by 0.659 g
 
 # adj_mass |>
 #   filter(treatment != "Control") |>
@@ -302,30 +289,68 @@ adj_mass |>
 #   theme_classic() + 
 #   labs(x = "Treatment", y = "Food per Capita")
 
+# 
+# adj_mass |>
+#   filter(treatment != "Control") |>
+#   ggplot(aes(x = treatment, y = growth, fill = treatment)) +
+#   geom_boxplot() + 
+#   theme_classic() + 
+#   labs(x = "Treatment", y = "Weekly Body Mass Change per Individual")
 
-adj_mass |>
-  filter(treatment != "Control") |>
-  ggplot(aes(x = treatment, y = growth, fill = treatment)) +
-  geom_boxplot() + 
-  theme_classic() + 
-  labs(x = "Treatment", y = "Weekly Body Mass Change per Individual")
 
-
-
-## look at distribution of body changes per week --> not removing outliers
-adj_mass |>
-  filter(treatment == "High") |>
-  ggplot(aes(x = growth)) +
-  geom_histogram(fill = "seagreen", color = "black")
+# 
+# ## look at distribution of body changes per week --> not removing outliers
+# adj_mass |>
+#   filter(treatment == "High") |>
+#   ggplot(aes(x = growth)) +
+#   geom_histogram(fill = "seagreen", color = "black", bins = 10)
 
 # question is there a significant difference groups in body mass change per week per individual?
 # I could even do another lag, looking at every two weeks?
 
 
-
 ## assumes weeks can be treated independently
-## assumes deaths occur very quickly after food is administered
-
-View(adj_mass)        
+## assumes deaths occur late in the week
   
 
+
+# # model that assumes mortality happen almost immediately after food is distributed
+# adj_mass_3 <- isopod_df |>
+#   select(treatment, replicate, mass_g, fish_mass_g, n) |>
+#   group_by(treatment, replicate) |>
+#   mutate(mass_lag = lag(mass_g / n), food_lag = lag(fish_mass_g), 
+#          n_lag = lag(n)) |>
+#   mutate(food_pc = 1000 * (food_lag / n), growth = 1000  * ((mass_g/n) - mass_lag))
+
+
+###################### Permutation Test #######################################
+
+library(infer)
+
+
+null_distribution <- adj_mass_2 %>% 
+  filter(treatment == "High" | treatment == "Control") %>%
+  specify(formula = growth ~ treatment) %>% 
+  hypothesize(null = "independence") %>% 
+  generate(reps = 1000, type = "permute") %>% 
+  calculate(stat = "diff in means", order = c("High", "Control"))
+
+
+obs_diff <- adj_mass_2 %>% 
+  filter(treatment == "High" | treatment == "Control") %>%
+  specify(formula = growth ~ treatment) %>% 
+  calculate(stat = "diff in means", order = c("High", "Control"))
+
+obs_diff
+
+null_distribution |>
+  visualize(bins = 10, color = "black") +
+  
+  # choices for direction are "right", "left", and "both"
+  shade_p_value(obs_stat = obs_diff,
+                direction = "right") +
+  theme_classic()
+
+null_distribution %>% 
+  get_p_value(obs_stat = obs_diff, 
+              direction = "right")
